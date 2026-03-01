@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PC Builder: 3D Simulator</title>
+    <link rel="icon" type="image/png" href="https://cdn-icons-png.flaticon.com/512/1055/1055687.png">
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Load OrbitControls -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050505; color: white; font-family: 'Inter', sans-serif; }
+        
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0; left: 0;
+            z-index: 1;
+            background: radial-gradient(circle at center, #1a1a2e 0%, #000000 100%);
+        }
+
+        /* UI Overlays */
+        .ui-layer {
+            position: absolute;
+            z-index: 10;
+            pointer-events: none;
+        }
+        
+        .interactive-ui {
+            pointer-events: auto;
+        }
+
+        /* Sidebar */
+        #inventory-panel {
+            right: 0; top: 0; bottom: 0;
+            width: 360px;
+            background: rgba(15, 15, 20, 0.95);
+            border-left: 1px solid rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            box-shadow: -10px 0 30px rgba(0,0,0,0.5);
+            transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: translateX(0);
+        }
+
+        #inventory-panel.collapsed {
+            transform: translateX(100%);
+        }
+
+        /* Sidebar Toggle Button */
+        #sidebar-toggle {
+            position: absolute;
+            left: -40px; /* Width of button */
+            top: 20px;
+            width: 40px;
+            height: 40px;
+            background: rgba(15, 15, 20, 0.95);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-right: none;
+            border-radius: 8px 0 0 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: #00f3ff;
+            box-shadow: -5px 0 10px rgba(0,0,0,0.2);
+        }
+        #sidebar-toggle:hover {
+            background: rgba(30, 30, 40, 0.95);
+        }
+
+        /* Part Card Base Styles */
+        .part-card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.2s;
+            cursor: grab;
+            position: relative;
+            overflow: hidden;
+        }
+        .part-card:active { cursor: grabbing; }
+
+        /* Compatibility States */
+        .part-card.compatible {
+            border-color: #10b981; /* Green */
+            background: rgba(16, 185, 129, 0.1);
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.2);
+        }
+        .part-card.incompatible {
+            opacity: 0.4;
+            filter: grayscale(1);
+            cursor: not-allowed;
+            border-color: #ef4444; /* Red */
+        }
+
+        .part-card:hover:not(.incompatible) {
+            border-color: #00f3ff;
+            background: rgba(0, 243, 255, 0.1);
+            transform: translateX(-5px);
+        }
+
+        /* Images in Cards */
+        .part-thumb {
+            width: 60px;
+            height: 60px;
+            object-fit: cover;
+            border-radius: 6px;
+            background: #222;
+        }
+
+        /* Badge */
+        .compat-badge {
+            position: absolute;
+            top: 5px; right: 5px;
+            font-size: 0.6rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .badge-green { background: #10b981; color: black; }
+        .badge-red { background: #ef4444; color: white; }
+
+        /* Price Tag */
+        .price-tag {
+            bottom: 30px; 
+            left: 30px;
+            text-align: left;
+            background: rgba(0,0,0,0.6);
+            padding: 15px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.1);
+            backdrop-filter: blur(5px);
+        }
+
+        /* FPS Counter - Reduced Size */
+        #fps-counter {
+            top: 30px; 
+            right: 390px; /* Position relative to open sidebar */
+            background: rgba(0,0,0,0.8);
+            border: 1px solid #333;
+            padding: 10px 15px; /* Reduced padding */
+            border-radius: 8px;
+            backdrop-filter: blur(5px);
+            text-align: right;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        /* Move FPS counter when sidebar is collapsed */
+        body.sidebar-closed #fps-counter {
+            right: 30px;
+        }
+
+        /* Toast */
+        #toast {
+            position: fixed;
+            top: 100px; left: 50%;
+            transform: translateX(-50%);
+            background: rgba(10, 10, 10, 0.9);
+            border: 1px solid #333;
+            padding: 12px 24px;
+            border-radius: 8px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 50;
+            font-weight: 600;
+            pointer-events: none;
+        }
+
+        #loader {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 100;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 2rem; color: #00f3ff; font-weight: bold;
+            font-family: monospace;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+    <div id="loader">Loading Assets...</div>
+
+    <!-- Hidden Video Source -->
+    <video id="gameplay-video" loop muted crossorigin="anonymous" playsinline style="display:none;">
+        <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4" type="video/mp4">
+    </video>
+    
+    <!-- Hidden Canvas for Lag Simulation -->
+    <canvas id="video-canvas" width="640" height="360" style="display:none;"></canvas>
+
+    <!-- 3D Canvas -->
+    <div id="canvas-container"></div>
+
+    <!-- UI: Header -->
+    <div class="ui-layer p-6" style="top:0; left:0;">
+        <h1 class="text-4xl font-black italic text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-purple-500 drop-shadow-lg">
+            INDIAN PC BUILDER
+        </h1>
+        <p class="text-sm text-gray-400 mt-2 font-medium tracking-wide">Professional 3D Configurator</p>
+        <div class="mt-4 flex items-center space-x-4 text-xs text-gray-500 bg-black/30 p-2 rounded w-max backdrop-blur-sm border border-white/5">
+            <span class="flex items-center"><span class="w-2 h-2 bg-gray-400 rounded-full mr-2"></span>Left Click: Rotate</span>
+            <span class="flex items-center"><span class="w-2 h-2 bg-gray-400 rounded-full mr-2"></span>Scroll: Zoom</span>
+        </div>
+        <div id="compat-status" class="mt-2 text-xs text-green-400 hidden">
+            Build Status: Compatible ✅
+        </div>
+    </div>
+
+    <!-- UI: Performance Monitor Overlay (Reduced Size) -->
+    <div id="fps-counter" class="ui-layer hidden">
+        <div class="text-[10px] text-gray-400 mb-0.5 uppercase tracking-wider">Est. Performance</div>
+        <div id="fps-value" class="text-2xl font-black text-green-500 tracking-tighter" style="text-shadow: 0 0 10px rgba(34,197,94,0.5);">60 FPS</div>
+        <div id="fps-label" class="text-[10px] text-white font-medium">Ultra Settings</div>
+    </div>
+
+    <!-- UI: Price -->
+    <div class="ui-layer price-tag interactive-ui">
+        <p class="text-xs text-gray-400 uppercase tracking-widest mb-1">Total Build Cost</p>
+        <div class="flex items-baseline">
+            <span class="text-lg font-bold text-gray-500 mr-1">₹</span>
+            <p id="total-price" class="text-4xl font-mono font-bold text-green-400 text-shadow">0</p>
+        </div>
+    </div>
+
+    <!-- UI: Inventory Sidebar -->
+    <div id="inventory-panel" class="ui-layer interactive-ui p-4">
+        <!-- Toggle Button -->
+        <button id="sidebar-toggle" onclick="toggleSidebar()" title="Toggle Shop">
+            <svg class="w-6 h-6 transform transition-transform duration-300" id="toggle-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+        </button>
+
+        <div class="mb-4 border-b border-gray-700 pb-4">
+            <h2 class="text-xl font-bold text-white tracking-tight">Component Shop</h2>
+            <div id="filters" class="flex gap-2 overflow-x-auto pb-1 mt-3 scrollbar-hide">
+                <!-- Filters injected by JS -->
+            </div>
+        </div>
+        <div id="inventory-list" class="flex-1 overflow-y-auto space-y-3 pr-2 custom-scrollbar">
+            <!-- Items injected by JS -->
+        </div>
+    </div>
+
+    <!-- UI: Toast -->
+    <div id="toast">Notification</div>
+
+    <script src="app.js"></script>
+</body>
+</html>
